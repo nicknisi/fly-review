@@ -1,6 +1,8 @@
 import { BrainView } from './brain-view.js';
 import { FlyModel, SABER_BPM } from './fly-model.js';
 import { doom } from './doom.js';
+import { minecraft } from './minecraft.js';
+import type { BeeState } from './minecraft.js';
 import { PULL_REQUEST_CASE_ID, parsePatch } from '../src/review-cases.js';
 import type { ReviewCase } from '../src/review-cases.js';
 import { reviewUnits } from '../src/review-hunks.js';
@@ -257,6 +259,7 @@ view.setAnatomy(anatomy);
 requestAnimationFrame(tick);
 const N = deck.numbers;
 const neutral = N.answerKey.neutral;
+const activeReceptors = deck.receptors.filter(r => !r.silenced).length;
 
 // The audience round: three changes drawn live from the pool, the room's show of hands, the fly's recorded vote, the test.
 type Round = { pick: Pick; room: 'approve' | 'object' | null; revealed: number };
@@ -342,15 +345,16 @@ function confetti(from: Element) {
   }
 }
 
-function diffBox(shown: Shown) {
+function diffBox(shown: Shown, highlight?: string) {
   const box = make('div', 'diff');
   box.setAttribute('aria-label', `The change: ${shown.title}`);
   for (const line of shown.diff) {
-    const row = make(
-      'div',
-      line.kind,
-      `${line.kind === 'added' ? '+ ' : line.kind === 'removed' ? '- ' : '  '}${line.text}`,
-    );
+    const text = `${line.kind === 'added' ? '+ ' : line.kind === 'removed' ? '- ' : '  '}${line.text}`;
+    const row = make('div', line.kind);
+    const at = highlight && line.kind === 'added' ? text.indexOf(highlight) : -1;
+    if (at >= 0 && highlight)
+      row.append(text.slice(0, at), make('mark', '', highlight), text.slice(at + highlight.length));
+    else row.textContent = text;
     box.append(row);
   }
   return box;
@@ -396,15 +400,11 @@ function roundSlide(i: number): Slide {
     const room = verdictCard('The room', r.room, r.room ? 'locked in' : 'hands up: approve, or request changes?');
     if (!r.room) mystery(room);
     if (fresh.room) room.classList.add('flip');
+    const call = flyCall(r.pick);
+    const flyWhy =
+      r.pick.fly.behavior === 'reached' ? 'tongue out' : call === 'object' ? 'backed away' : 'too close to call';
     const flyCard =
-      r.revealed >= 1
-        ? verdictCard(
-            'The fly',
-            flyCall(r.pick),
-            `its exam answer · ${Math.round(r.pick.fly.share * 100)}% avoid${r.pick.fly.behavior === 'reached' ? ' · tongue out' : ''}`,
-            SNIFFS,
-          )
-        : verdictCard('The fly', null, 'waiting');
+      r.revealed >= 1 ? verdictCard('The fly', call, flyWhy, SNIFFS) : verdictCard('The fly', null, 'waiting');
     if (r.revealed < 1) mystery(flyCard);
     // Its first reveal on its own step: a beat of sniffing, then the card flips.
     if (fresh.fly && !fresh.test) {
@@ -488,8 +488,8 @@ function roundSlide(i: number): Slide {
     },
     notes: [
       'Step 1: read the change aloud in one sentence. Hands up: who approves? Who requests changes? Press A or R for the majority; the room’s card flips to “locked in.”',
-      'Step 2 (→): the fly’s vote. Its card sniffs for a beat, then flips. It is its answer from the exam; the fly gives the same answer every time, so recording it is fair. Its card speaks nose: “Smells good to me” is approve, “Something stinks” is changes requested, “Can’t tell” is abstain.',
-      'Say the percentage like this: “72% of its output neurons’ firing came from the avoid side.” Over 68% is changes requested; under 45%, or tongue out, is approve; in between, “I don’t know.”',
+      'Step 2 (→): the fly’s vote. Its card sniffs for a beat, then flips. It is its answer from the exam; the fly gives the same answer every time, so recording it is fair. Its card speaks nose: “Smells good to me” (tongue out) is approve, “Something stinks” (backed away) is changes requested, “Can’t tell” is abstain.',
+      'If asked for the exact threshold: over 68% of output firing on the avoid side requests changes; under 45% or tongue out approves; in between abstains. Skip the numbers on stage.',
       'Step 3 (→): the tests. Right answers glow green and throw confetti; wrong ones shake. If the fly got it right it claps for itself (its real grooming recording); if not, it flinches. The scoreboard ticks up.',
     ],
   };
@@ -771,14 +771,8 @@ function onLiveState(s: ReviewState) {
   card.classList.add('stamp');
   const row = make('div', 'row');
   row.append(card);
-  if (a)
-    row.append(
-      make(
-        'p',
-        'caption',
-        `${count(a.units.length, a.granularity)}: ${a.tally.changes_requested} stink, ${a.tally.no_objection} smell good, ${a.tally.abstain} can’t tell${a.tally.reached ? `, tongue out on ${a.tally.reached}` : ''}.`,
-      ),
-    );
+  if (a && a.units.length > 1)
+    row.append(make('p', 'caption', `Looked at 1 of ${count(a.units.length, a.granularity)}.`));
   livePanel.replaceChildren(
     ...(asked.recorded ? [make('p', 'caption', 'Recorded earlier on this laptop. Not live.')] : []),
     make('h3', 'live-title', asked.title),
@@ -808,10 +802,7 @@ const slides: Slide[] = [
     className: 'center',
     bare: true,
     build: h =>
-      html(
-        h,
-        `<div class="kicker">AI Engineer · New York</div><h1 class="cover">Are You Smarter Than A Fruit Fly?</h1><p class="byline">Nick Nisi · WorkOS</p>`,
-      ),
+      html(h, `<h1 class="cover">Are You Smarter Than A Fruit Fly?</h1><p class="byline">Nick Nisi · WorkOS</p>`),
     enter: () => still(),
     notes: [
       'Wait-on slide: nothing moves, so it can sit here while the room fills. No fly yet; it arrives with the Matrix.',
@@ -831,19 +822,6 @@ const slides: Slide[] = [
     notes: [
       '[NICK: who you are, in your words. On the slide: Engineering Manager, Developer and Agent Experiences at WorkOS. From your blog: seven years on JS Party.]',
     ],
-  },
-  {
-    id: 'workos',
-    minutes: '0:15',
-    className: 'center',
-    bare: true,
-    build: h =>
-      html(
-        h,
-        `<img class="logo" src="/assets/workos-logo-white.svg" alt="WorkOS" width="880" height="168" /><p class="caption">workos.com</p>`,
-      ),
-    enter: () => still(),
-    notes: ['[NICK: one line about WorkOS, in your words.]'],
   },
   {
     id: 'bottleneck',
@@ -874,6 +852,7 @@ const slides: Slide[] = [
     },
     enter: step => {
       still();
+      document.querySelector('.slide.on .wanted')?.classList.toggle('gone', step !== 1);
       const clock = document.querySelector('.slide.on .waiting b')!;
       if (step === 0) waited = 0;
       if (reduce.matches) {
@@ -891,15 +870,16 @@ const slides: Slide[] = [
       'Cold open: no fly and no brain yet, just the problem. The checks go green one at a time: CI, then Greptile / CodeRabbit. Then the one that isn’t a bot.',
       'Click “Merge pull request”: it shakes. Blocked. The clock is a gag: an hour every 150 ms.',
       '→ the culprit: a wanted poster of you, caught sneaking off with a finger to your lips, “for being a bottleneck. Merged or closed. Reward: 1 approving review.” AI-generated (Nano Banana Pro, from your headshot).',
-      '→ your words: “Reviewing code is the bottleneck. Humans aren’t involved in writing it anymore and the functionality is what matters.”',
+      '→ replaces the poster with your words: “Reviewing code is the bottleneck. Humans aren’t involved in writing it anymore and the functionality is what matters.”',
+      'Transition → “Everyone here has stared at that red box. And the reason it feels so painful is that this bottleneck is already going away.”',
     ],
   },
   {
     id: 'solved',
-    minutes: '1:00',
+    minutes: '0:35',
     className: 'wide',
     bare: true,
-    steps: 4,
+    steps: 3,
     build: h => {
       html(h, `<div class="kicker">Code review</div><h2>And it’s a bottleneck that’s going to be solved.</h2>`);
       const points = make('div', 'points');
@@ -913,23 +893,49 @@ const slides: Slide[] = [
 <div class="point step later" data-step="2"><h3>What it does matters more than what it looks like.</h3><pre class="mini"><s>nit: rename data to userData</s>
 <s>nit: missing trailing comma</s>
 <s>nit: I’d have used reduce() here</s>
-<b class="ok">✓</b> does it work? yes</pre></div>
-<div class="point step later" data-step="3"><h3>If review sticks around, it’s to fill your head with what’s changing and why.</h3><pre class="mini"><i>what</i>session refresh moves into middleware
-<i>why</i>two tabs were refreshing one token
-<i>why not</i>a lock: middleware runs once anyway</pre></div>`;
+<b class="ok">✓</b> does it work? yes</pre></div>`;
       h.append(points);
-      html(h, `<p class="caption step later" data-step="3">Not advice on the code itself.</p>`);
     },
     enter: () => still(),
     notes: [
-      'Your four points, one per press. The blame, the nits, and the summary are illustrations, not real code.',
-      'Card 4 is the setup: the end of the talk comes back to it with what the agent should hand the human.',
-      'Your line, if you want it here: “It’s a big trust issue for humans. Feels like giving up a lot of control but I think that humans are just as capable of slop as agents are.”',
+      'Three quick rows, one per press: we didn’t write the lines, bots already catch the mechanical bugs, and what it does matters more than style nits.',
+      'Your line if you want it here: “It’s a big trust issue for humans. Feels like giving up a lot of control, but humans are just as capable of slop as agents are.”',
+      'Transition → “And if you want one headline from this week that proves it…”',
+    ],
+  },
+  {
+    id: 'laravel',
+    minutes: '0:20',
+    className: 'center',
+    bare: true,
+    build: h =>
+      html(
+        h,
+        `<div class="kicker">December 1, 2026</div>
+        <article class="tweet-card" aria-label="Nick Nisi quoting Laravel Rust on X">
+          <div class="tweet-head">
+            <img class="tweet-avatar" src="/assets/nick-nisi.webp" alt="Nick Nisi" width="62" height="62" />
+            <div class="tweet-author"><b>Nick Nisi</b><span>@nicknisi · Dec 1</span></div>
+          </div>
+          <p class="tweet-body">No clearer sign that code doesn’t matter anymore.</p>
+          <div class="tweet-quote">
+            <div class="tweet-head">
+              <span class="tweet-badge" aria-hidden="true">L</span>
+              <div class="tweet-author"><b>Laravel</b><span>@laravel</span></div>
+            </div>
+            <p>Laravel Rust is here. Everything you love about Laravel. Everything you love about Rust. Routing, models, queues, and auth. All designed to work together, compiled into one binary.</p>
+          </div>
+        </article>`,
+      ),
+    enter: () => still(),
+    notes: [
+      'Let the slide sit for a beat and get the laugh. Laravel’s post also claimed 18x throughput of Laravel PHP, if anyone asks.',
+      'Transition → “Laravel just shipped in Rust. The language and the syntax nits aren’t the moat anymore. And if bots already find the bugs in whatever code gets generated, I did the obvious thing and hired an actual bug.”',
     ],
   },
   {
     id: 'bug',
-    minutes: '0:35',
+    minutes: '0:25',
     className: 'center',
     bare: true,
     steps: 2,
@@ -953,19 +959,18 @@ const slides: Slide[] = [
           <p><span class="time">1545</span>Relay #70 Panel F (moth) in relay.</p>
           <p>First actual case of bug being found.</p>
         </div>
-        <h2 class="step later" data-step="1">2026: first actual case of a bug finding bugs.</h2>
-        <p class="caption step later" data-step="1">Pedant’s corner: true bugs are Hemiptera. Moths and fruit flies don’t qualify.</p>`,
+        <h2 class="step later" data-step="1">2026: first actual case of a bug finding bugs.</h2>`,
       ),
     enter: () => still(),
     notes: [
-      'The Harvard Mark II logbook, September 9, 1947, 15:45: a moth taped to the page next to “First actual case of bug being found.” Grace Hopper’s team; the page is at the Smithsonian.',
-      'Say: “The bots find the bugs. So I did the obvious thing and hired a bug.”',
-      '→ the punchline. The pedant’s corner is true: true bugs are Hemiptera; moths are Lepidoptera, fruit flies Diptera.',
+      'The Harvard Mark II logbook, September 9, 1947, 15:45: a moth taped to the page next to “First actual case of bug being found.” Grace Hopper’s team; at the Smithsonian.',
+      '→ the punchline. Optional ad-lib: true bugs are Hemiptera; moths and fruit flies technically don’t qualify.',
+      'Transition → “Let’s meet our reviewer. We’re effectively connecting a fruit fly to the Matrix.”',
     ],
   },
   {
     id: 'matrix',
-    minutes: '0:30',
+    minutes: '0:25',
     className: '',
     steps: 2,
     build: h => html(h, `<p class="wake" data-step="0">Wake up, fly…</p>`),
@@ -986,22 +991,23 @@ const slides: Slide[] = [
     notes: [
       'Dark, digital rain, and the fly on screen for the first time. Your words: “We’re effectively connecting the fly to the Matrix.”',
       '→ jacks it in: the cable drops into its neck, the screen flashes, and the brain behind you starts firing. The flinch is a real recording: its looming detectors and escape neuron.',
-      'Behind you from here on: a real simulated fruit-fly brain, every point a measured neuron position.',
+      'Transition → “That isn’t decoration. Google and Janelia mapped a complete male fruit fly brain, and the internet immediately started plugging it into video games.”',
     ],
   },
   {
     id: 'games',
-    minutes: '0:30',
+    minutes: '0:50',
     className: 'wide',
-    steps: 2,
+    steps: 3,
     build: h =>
       html(
         h,
         `<div class="kicker">This fall, people plugged a fruit fly’s brain into games</div>
-        <h2>Doom. <span class="step later" data-step="1">Beat Saber.</span></h2>
+        <h2>Doom. <span class="step later" data-step="1">Beat Saber.</span> <span class="step later" data-step="2">Minecraft.</span></h2>
         <div class="combo step later" data-step="1" aria-hidden="true"><span>Expert+</span><b>0</b><span>combo · 100% · <em>SS</em></span></div>
         <div class="doom-wrap"><canvas class="doom" aria-label="A Doom-style corridor the fly is playing"></canvas></div>
-        <p class="caption">Doom: nftechie/doomfly. Beat Saber: lyra bubbles. My fly runs on an engine that started as a Minecraft mod. These animations are mine, not their footage.</p>`,
+        <div class="minecraft-wrap gone"><canvas class="minecraft" aria-label="A Minecraft meadow with a fly-brained bee"></canvas></div>
+        <p class="caption">Homemade animations, not their footage. Credits at fruitfly.review.</p>`,
       ),
     enter: step => {
       home();
@@ -1009,8 +1015,12 @@ const slides: Slide[] = [
       const host = el('fly');
       host.classList.add('star');
       if (fly) fly.tall = true;
-      const screen = document.querySelector<HTMLElement>('.slide.on .doom-wrap');
-      screen?.classList.toggle('gone', step !== 0);
+      const doomScreen = document.querySelector<HTMLElement>('.slide.on .doom-wrap');
+      const mcScreen = document.querySelector<HTMLElement>('.slide.on .minecraft-wrap');
+      const combo = document.querySelector<HTMLElement>('.slide.on .combo');
+      doomScreen?.classList.toggle('gone', step !== 0);
+      combo?.classList.toggle('gone', step !== 1);
+      mcScreen?.classList.toggle('gone', step !== 2);
       onLeave(() => {
         host.classList.remove('star');
         if (fly) {
@@ -1018,11 +1028,14 @@ const slides: Slide[] = [
           fly.tall = false;
         }
       });
-      onLeave(() => (override = null));
+      onLeave(() => {
+        override = null;
+        drive(lastDrive);
+      });
       if (step === 0) {
         // The fly plays it: it faces the screen and walks when the player walks, and every turn the player makes swings
         // it the same way (a turn that eases back toward the screen over about a second).
-        const r = screen?.getBoundingClientRect();
+        const r = doomScreen?.getBoundingClientRect();
         if (r) fly?.face({ x: r.left + r.width / 2, y: r.top + r.height / 2 });
         let swing = 0;
         const stop = doom(document.querySelector<HTMLCanvasElement>('.slide.on .doom')!, {
@@ -1040,19 +1053,49 @@ const slides: Slide[] = [
           fly.steer = 0;
           fly.walk = 0;
         });
-      } else {
+      } else if (step === 1) {
         if (fly) fly.act = 'saber';
         fly?.face({ x: innerWidth * 0.32, y: innerHeight * 0.3 });
         sabers();
+      } else {
+        // The fly watches its brain live inside a Minecraft bee: leans in to taste nectar, flinches at the looming
+        // square, and flicks its wings while the bee chases a second bee humming courtship notes.
+        const r = mcScreen?.getBoundingClientRect();
+        if (r) fly?.face({ x: r.left + r.width / 2, y: r.top + r.height / 2 });
+        let prevState: BeeState | null = null;
+        const stop = minecraft(document.querySelector<HTMLCanvasElement>('.slide.on .minecraft')!, {
+          update: (state, steer, dt) => {
+            if (!fly) return;
+            const k = 1 - Math.exp(-dt / 0.25);
+            fly.steer += (steer * 0.7 - fly.steer) * k;
+            if (state === prevState) return;
+            prevState = state;
+            override =
+              state === 'feed'
+                ? { approach: 0.75, feed: 0.9, smell: 0.8 }
+                : state === 'startle'
+                  ? { escape: 0.75, arousal: 1 }
+                  : state === 'sing'
+                    ? { dopamine: 0.9, arousal: 0.7, approach: 0.35 }
+                    : null;
+            drive(lastDrive);
+          },
+        });
+        onLeave(stop);
+        onLeave(() => {
+          if (fly) fly.steer = 0;
+        });
       }
     },
     notes: [
       'The fly plays along: it walks when the player walks, turns when the player turns, and jumps at every shot. Scripted to the animation, not neurons. Real fly-VR rigs do put a fly on a floating ball and let it walk through a virtual world.',
       'Doom: nftechie/doomfly, the MaleCNS wiring in a live Doom arena. Its own README: “live experimental training, not demonstrated learned survival.”',
       'Beat Saber: lyra bubbles, September 2026. The creator said its motor system was trained to replay a recorded sequence; real-time playing was still in progress.',
-      'Minecraft: Fly Brain Minecraft (blendi-remade/fly-brain-minecraft), the engine and connectome file this fly runs on.',
-      '[NICK: you said “taught to play.” The projects themselves say plugged in, not yet learned. “Plugged into” is the safe word on stage.]',
       '→ the sabers: blocks land on the beat (100 BPM, the tempo in the Beat Saber clip) and the leg holding that color cuts them. Expert+: each block is in the air for just over a beat, and the combo never breaks.',
+      '→ Minecraft: YouTuber Ro0oney (covered by Polygon, Sep 10, 2026, and IFLScience, Sep 14, 2026) wired a ~140k-neuron fruit fly brain simulation into Minecraft. First put it in a spider, which couldn’t fly and immediately walked into a wall and suffocated itself, so he moved it into a Minecraft bee, gave it looming fear (an expanding dark square like a fly swatter), hunger, and even swapped in a male connectome so the fly-brained bee chased a second bee humming courtship song.',
+      'Also in the open-source wave: Pacsy1/MaleCNSBee runs all 165,733 MaleCNS v1.0 neurons in a Minecraft bee (“It is a fly’s nervous system, not a bee’s. The fly is the animal we have a connectome for”), and blendi-remade/fly-brain-minecraft (XprismDev/FlyBrainMC) is the Minecraft mod engine this fly runs on.',
+      'In the animation, the bee forages at poppies (our fly extends its proboscis), startles at the expanding dark square (our fly flinches), and chases a second bee humming note-block courtship notes.',
+      '[NICK: you said “taught to play.” The projects themselves say plugged in, not yet learned. “Plugged into” is the safe word on stage.]',
       'Optional line: “In my version, it’s mastered Beat Saber. Nobody has mastered JavaScript.”',
     ],
   },
@@ -1120,98 +1163,51 @@ typeof null           // "object"</pre>
   },
   {
     id: 'connectome',
-    minutes: '0:45',
-    build: h => {
-      html(
-        h,
-        `<div class="kicker">First: what’s a connectome?</div><h2>A complete wiring diagram of a brain.</h2><p>Every neuron, and every connection between them. Scientists imaged a male fruit fly’s brain and nerve cord under an electron microscope, 8 nanometers at a time, and traced it neuron by neuron.</p>`,
-      );
-      const stats = make('div', 'duel three');
-      stats.innerHTML = `<div><div class="num">${N.neurons.toLocaleString()}</div><p>neurons</p></div><div><div class="num">${(N.connections / 1e6).toFixed(1)}M</div><p>connections</p></div><div><div class="num">125M</div><p>synapses counted</p></div>`;
-      h.append(stats);
-      html(
-        h,
-        `<p class="caption">In your terms: a directed graph. Every dot behind me is one node, at its real position. Data: male-cns v1.0, HHMI Janelia, Cambridge, Google Research, CC BY 4.0.</p>`,
-      );
-    },
-    enter: () => {
-      home();
-      play('naive');
-    },
-    notes: [
-      'Say: “A connectome is a wiring diagram. Someone took a real fly, imaged its whole nervous system under an electron microscope, and traced every neuron and every connection. Behind me is that map: every dot is a neuron where it really sits.”',
-      'Say: “For us it’s a graph: about 176 thousand nodes, 6.3 million edges. The strength of each edge is how many synapses the scientists counted. Nobody trained the map. Evolution built it.”',
-      'Detail if asked: connections with 5 or more synapses are kept (24% of connections, 72% of synapses). Whether a connection excites or inhibits comes from the sending neuron’s neurotransmitter.',
-    ],
-  },
-  {
-    id: 'project',
-    minutes: '0:45',
-    steps: 3,
+    minutes: '0:40',
     build: h =>
       html(
         h,
-        `<div class="kicker">What I built</div><h2>I made the map run. Then I taught it code review.</h2>
-        <ol class="build-list">
-          <li class="step" data-step="0"><strong>Run it.</strong> Each neuron is a few lines of math: add up incoming spikes, leak a little, fire when it crosses a threshold. All ${N.neurons.toLocaleString()} of them, for 450 ms of fly time: about two seconds on this laptop.</li>
-          <li class="step later" data-step="1"><strong>Don’t touch it.</strong> All ${(N.connections / 1e6).toFixed(1)} million connections come from the map, and I never train them.</li>
-          <li class="step later" data-step="2"><strong>Let one part learn.</strong> ${N.plasticSynapses.toLocaleString()} connections in its memory center can change, and only test results change them.</li>
-        </ol>
-        <p class="caption step later" data-step="2">In your terms: a frozen network, wired by evolution, with one small layer that test results train.</p>`,
+        `<div class="kicker">The brain</div>
+        <h2>A real fly brain, running on a laptop.</h2>
+        <div class="hero-stat"><div class="num">${N.neurons.toLocaleString()}</div><span>neurons</span></div>
+        <p>Wired by evolution. Frozen. Only its tiny memory layer learns, and only from tests.</p>
+        <p class="caption">male-cns · HHMI Janelia, Cambridge, Google Research</p>`,
       ),
     enter: () => {
       home();
       play('naive');
     },
     notes: [
-      'Say: “I didn’t design a neural network. I downloaded one, made it run, and asked it about code.”',
-      'If asked how it runs: a leaky integrate-and-fire model, the method of Shiu et al., Nature 2024. Java, on this laptop.',
-      '→ → one line per press.',
+      'Say: “I didn’t design a neural network. I downloaded a real fly’s wiring diagram, made it run on this laptop, and asked it about code.”',
+      'Every dot behind you is a real neuron at its measured position. The whole brain stays frozen except one tiny memory layer that only test results can change.',
+      `Q&A numbers if asked: ${N.neurons.toLocaleString()} neurons, ${(N.connections / 1e6).toFixed(1)}M connections (5+ synapses kept, out of 125M counted; 8 nm electron microscopy, male-cns v1.0, CC BY 4.0). ${N.plasticSynapses.toLocaleString()} plastic synapses in the mushroom body. Runs 450 ms of fly time in ~2 seconds on a laptop CPU (leaky integrate-and-fire, Shiu et al., Nature 2024, Java).`,
+      'Transition → “So if the brain stays frozen, how do you get a code diff into a fruit fly?”',
     ],
   },
   {
     id: 'how',
-    minutes: '0:45',
+    minutes: '0:40',
     className: 'wide',
     steps: 5,
     build: h => {
-      html(
-        h,
-        `<div class="kicker">How it works</div><h2>A fruit fly can’t read code. Here’s how it reviews it anyway.</h2>`,
-      );
-      const parts: [string, string, string][] = [
-        [
-          '1 · The nose',
-          'An AI model answers 30 yes-or-no questions about what changed. The answers become a smell.',
-          'Feature extraction',
-        ],
-        [
-          '2 · The memory',
-          `The smell lights up about 5% of its ${N.kenyonCells.toLocaleString()} memory cells. Similar descriptions, similar cells.`,
-          'Hashing',
-        ],
-        [
-          '3 · The teacher',
-          'A test result is a taste. Bug reproduced: bitter. Tests pass: sugar. Dopamine rewires what just lit up.',
-          'Training: the write',
-        ],
-        ['4 · The vote', 'If the smell alone makes its tongue come out, it approves.', 'Inference: the read'],
+      html(h, `<div class="kicker">How it works</div><h2>A fly can’t read code. It smells it.</h2>`);
+      const parts: [string, string][] = [
+        ['1 · Smell', `${activeReceptors} yes/no clues become an odor.`],
+        ['2 · Memory', 'Lights up a small cell cluster.'],
+        ['3 · Taste', 'Tests teach it: bitter or sugar.'],
+        ['4 · Vote', 'Tongue out means approve.'],
       ];
       const pipe = make('div', 'pipeline four');
-      parts.forEach(([title, body, term], i) => {
+      parts.forEach(([title, body], i) => {
         const s = make('div', 'station step later');
         s.dataset.step = String(i);
-        s.innerHTML = `<span class="packet"></span><h3></h3><p></p><p class="term"></p>${i < 3 ? '<span class="arrow"></span>' : ''}`;
+        s.innerHTML = `<span class="packet"></span><h3></h3><p></p>${i < 3 ? '<span class="arrow"></span>' : ''}`;
         s.querySelector('h3')!.textContent = title;
         s.querySelector('p')!.textContent = body;
-        s.querySelector('.term')!.textContent = term;
         pipe.append(s);
       });
       h.append(pipe);
-      html(
-        h,
-        `<p class="step later summary" data-step="4">A hash table where similar keys collide on purpose, and the tests write the values.</p>`,
-      );
+      html(h, `<p class="step later summary" data-step="4">A hash table for code smells, written only by tests.</p>`);
     },
     enter: step => {
       home();
@@ -1219,55 +1215,42 @@ typeof null           // "object"</pre>
       document.querySelectorAll('.slide.on .station').forEach((s, i) => s.classList.toggle('active', step === i));
     },
     notes: [
-      'One press per part; the fly acts each one out. The teacher and the vote get their own slides next; the nose and the memory live only here now.',
-      'Nose line, if you want it: “We’ve called them code smells for decades. I took it literally.”',
-      'If anyone asks for the real names: the smell channels are glomeruli, the memory cells are Kenyon cells in the mushroom body, the two output groups are MBONs, the tongue is the proboscis.',
-      'For this room, optional: the fly’s smell circuit has been described as locality-sensitive hashing (Dasgupta, Stevens & Navlakha, Science, 2017).',
+      'One press per station; the fly acts each one out. Nose line: “We’ve called them code smells for decades. I took it literally.”',
+      `Q&A details if asked: Jev (TypeSafe) answers ${deck.receptors.length} neutral yes/no questions; 2 verdict-like ones (renameOnly, restructuresOnly) are silenced, leaving ${activeReceptors} active clues plus changed tokens across ${N.glomeruli} glomeruli. That lights up ~5% of ${N.kenyonCells.toLocaleString()} Kenyon cells (locality-sensitive hashing, Dasgupta et al., Science 2017).`,
+      'Transition → “Watch the brain and the fly in the corner to see what teaching and voting actually look like.”',
     ],
   },
   {
-    id: 'teacher',
-    minutes: '1:00',
+    id: 'taste',
+    minutes: '0:40',
     steps: 2,
     build: h =>
       html(
         h,
-        `<div class="kicker">3 · The teacher</div><h2>Step 3: a test result is a taste.</h2>
-        <p data-step="0" class="step">A test reproduces the bug: <strong>bitter</strong>. Punishment dopamine fires (${Math.round(deck.recordings.bitter.ppl1Hz)} Hz) and weakens the lit cells’ wires to <strong class="green">approach</strong>.</p>
-        <p data-step="1" class="step later">Every test still passes: <strong>sugar</strong>. Reward dopamine fires (${Math.round(deck.recordings.sugar.pamHz)} Hz), weakens their wires to <strong class="red">avoid</strong>, and the tongue comes out.</p>
-        <blockquote class="step later" data-step="1">I tried to train the fly on the codebase by using mutation testing to identify good and bad parts of the code and then train the fly to have memories based on that.</blockquote>
-        <p class="caption">What that means now: the bugs are mutants a real test caught. The harmless ones are refactors that pass every test. An opinion teaches nothing.</p>`,
-      ),
-    enter: step => {
-      view.focusMushroomBody(true);
-      play(step === 0 ? 'bitter' : 'sugar');
-    },
-    notes: [
-      'Pink flashes are the dopamine neurons. Bitter first; → sugar, watch the fly reach during the lesson.',
-      'Only a test can teach it: nothing is learned from an opinion. If asked: PPL1 neurons carry bitter, PAM neurons carry sugar.',
-      'The quote is yours (interview).',
-    ],
-  },
-  {
-    id: 'vote',
-    minutes: '0:45',
-    steps: 2,
-    build: h =>
-      html(
-        h,
-        `<div class="kicker">4 · The vote</div><h2>Step 4: tongue out means SGTM.</h2><p class="aside">Smells good to me.</p>
-        <p class="step" data-step="0">A harmless change. The smell alone brings its tongue out: <strong>the fly reached for it</strong>. Approve. (${deck.recordings.reaches.review!.title})</p>
-        <p class="step later" data-step="1">A real bug. <strong class="red">Avoid</strong> outweighs <strong class="green">approach</strong> more than two to one: <strong>changes requested</strong>. Too close to call, it abstains. (${deck.recordings.objects.review!.title})</p>
+        `<div class="kicker">Taught by tests · votes with its tongue</div>
+        <h2>Bitter means bug. Sugar means SGTM.</h2>
+        <p class="aside">Smells good to me.</p>
+        <p class="step" data-step="0"><strong>Test catches a bug</strong> → <strong>bitter</strong> → fly backs away.</p>
+        <p class="step later" data-step="1"><strong>Every test passes</strong> → <strong>sugar</strong> → <strong>tongue out</strong> (Approve).</p>
         <p class="caption step later" data-step="1">It can’t leave a single nit. All it can do is stick its tongue out.</p>`,
       ),
     enter: step => {
-      home();
-      view.focusReadout(step === 0 ? 0 : null);
-      play(step === 0 ? 'reaches' : 'objects');
+      if (step === 0) {
+        view.focusReadout(null);
+        view.focusMushroomBody(true);
+        play('bitter');
+      } else {
+        home();
+        view.focusMushroomBody(false);
+        view.focusReadout(0);
+        play('reaches');
+      }
     },
     notes: [
-      'Watch the fly in the corner, not me. Green in the strip = the tongue’s motor neuron (MN9, if asked).',
-      'The rule: avoid more than 68% of the two groups’ output is changes requested; under 45% with no reach leans approve; in between, it abstains.',
+      'Step 0 (bitter): pink flashes are punishment dopamine firing in the mushroom body. Speak your mutation-testing story naturally: “I trained it on real TypeScript repos using mutation testing: bugs a real test caught get bitter, harmless refactors that pass every test get sugar. An opinion teaches nothing.”',
+      '→ Step 1 (tongue out): watch the fly in the corner extend its proboscis. Smell alone brings its tongue out = SGTM (Smells good to me). Too close to call, it abstains.',
+      `Q&A numbers if asked: bitter fires PPL1 punishment dopamine (${Math.round(deck.recordings.bitter.ppl1Hz)} Hz) and weakens lit KC→approach wires; sugar fires PAM reward dopamine (${Math.round(deck.recordings.sugar.pamHz)} Hz) and weakens lit KC→avoid wires. Vote rule: >68% avoid requests changes, <45% or MN9 reach approves. Press D to show the live Hz readout strip.`,
+      'Transition → “Fair question: is the fly actually learning that, or did I build a normal classifier and glue a bug animation on top?”',
     ],
   },
   {
@@ -1278,16 +1261,12 @@ typeof null           // "object"</pre>
     build: h => {
       html(
         h,
-        `<div class="kicker">Is it really the fly?</div><h2>Scramble its wiring, and it eats the bug.</h2><p>The same bug as the last slide. Same nose, same lessons. Shuffle one thing: which output neurons the teaching signal reaches.</p>`,
+        `<div class="kicker">Is it really the fly?</div><h2>Scramble one wire, and it eats the bug.</h2><p>Same bug. Same nose. Same lessons. Scramble only where the teaching signal lands.</p>`,
       );
       const duel = make('div', 'duel');
-      duel.innerHTML = `<div class="good" data-side="real"><div class="kicker">Real wiring</div><div class="num say">Backs away</div><p>tongue in · changes requested</p></div>
-        <div class="bad dim" data-side="scrambled"><div class="kicker">Scrambled</div><div class="num say">Tongue out</div><p>it approves the bug</p></div>`;
+      duel.innerHTML = `<div class="good" data-side="real"><div class="kicker">Real wiring</div><div class="num say">Backs away</div><p class="stat">catches <strong>${N.caught[0]}</strong> of ${N.caught[1]} unseen bugs</p></div>
+        <div class="bad dim" data-side="scrambled"><div class="kicker">Scrambled</div><div class="num say">Tongue out</div><p class="stat">catches <strong>${N.shuffled.caught[0]}</strong> of ${N.caught[1]} unseen bugs</p></div>`;
       h.append(duel);
-      html(
-        h,
-        `<p class="caption">Across ${N.caught[1]} bugs it had never seen: real wiring catches ${N.caught[0]}. Scrambled, it catches ${N.shuffled.caught[0]}.</p>`,
-      );
     },
     enter: step => {
       home();
@@ -1296,19 +1275,15 @@ typeof null           // "object"</pre>
       document.querySelector('[data-side="scrambled"]')?.classList.toggle('dim', step === 0);
     },
     notes: [
-      'Say: “Fair question: is that the fly, or did I build a classifier and glue a fly on top? Here’s the test. Same bug as the last slide. With its real wiring, it backs away.”',
-      `→ Say: “Now I scramble one thing: which neurons the teaching signal reaches. Same nose, same lessons, every neuron keeps the same number of connections. Watch the corner.” [tongue out, about 36 Hz on the strip] “It eats the bug. Across ${N.caught[1]} bugs it had never seen, the real fly catches ${N.caught[0]}. Scrambled, it catches ${N.shuffled.caught[0]}. The learning lives in that wiring.”`,
-      'If asked “so it beats ML?” No. A spreadsheet beats it, and you show that in a few slides. This shows the learning runs through the fly’s wiring, not that the wiring is a better learner.',
-      `If asked “how did you train and test it?” ${N.lessons} changes, half bugs, half harmless. Bugs: mutants of three real TypeScript repos (authkit-nextjs, authkit-js, ufo) that a real test caught. Harmless: rewrites that pass every test. Plus small scenarios Claude wrote, checked by running them. The ${N.heldOut} exam changes come from functions it never studied. Learning rate and passes were picked on a practice slice, never on the exam.`,
-      'If asked “one random shuffle?” One per run, and it has come out the same every time it was measured: 0 of 15, 0 of 234, 1 of 234.',
-      'If asked “what is the teaching signal?” Dopamine. Bitter fires the punishment neurons, sugar the reward neurons, and they weaken specific connections. Scramble where they land and the memory has no direction.',
-      'If asked “does any other wiring matter?” Scrambling which memory cells reach the outputs changes nothing on the exam. That matches the biology: the memory cells are a random layer; meaning lives where the dopamine lands.',
-      `Only if pushed: two of Jev’s thirty questions were switched off after seeing how well they sorted the exam; the exam’s functions are new but the repos are the same three; the real fly also waves ${N.bugsApproved} of the ${N.caught[1]} bugs through.`,
+      'Say: “Same bug, same nose, same lessons. With its real wiring, it backs away.”',
+      `→ Say: “Now scramble one set of wires: where dopamine lands, keeping every neuron’s degree the same. Watch the corner — it sticks its tongue out and eats the bug. Across ${N.caught[1]} unseen bugs, real wiring catches ${N.caught[0]}; scrambled catches ${N.shuffled.caught[0]} (and approves ${N.shuffled.bugsApproved} of them).”`,
+      `If asked how it was trained/tested: ${N.lessons} lessons (half bugs from Stryker mutants + drafted scenarios, half passing rewrites) across authkit-nextjs, authkit-js, and ufo; tested on ${N.heldOut} unseen functions. Scrambling KC→MBON wiring changes nothing; meaning lives where dopamine lands. Real fly also waves ${N.bugsApproved} of ${N.caught[1]} bugs through.`,
+      'Transition → “So the learning really lives in the fly’s wiring. Now let’s test the title of this talk: are you smarter than it?”',
     ],
   },
   {
     id: 'game',
-    minutes: '0:30',
+    minutes: '0:25',
     className: 'center',
     build: h => {
       html(h, `<div class="kicker">Audience round: you vs. a bug</div>`);
@@ -1347,7 +1322,7 @@ typeof null           // "object"</pre>
         });
       });
       h.append(draw, reels);
-      html(h, `<p class="caption">${deck.poolRule}</p>`);
+      html(h, `<p class="caption">Drawn live from unseen changes. The fly’s answers are locked in advance.</p>`);
     },
     enter: () => {
       home();
@@ -1355,29 +1330,26 @@ typeof null           // "object"</pre>
       syncReels();
     },
     notes: [
-      'Click Draw (random, live): three reels spin through the pool and land on the three changes. Say how the pool was made; the caption has it. The fly’s answers are fixed in advance because it is deterministic; the live draw is what keeps the round honest.',
+      'Click Draw (random, live): three reels spin through the pool and land on the three changes. The fly’s answers are fixed in advance because it is deterministic; the live draw keeps it honest.',
+      `Q&A sampling rule: ${deck.poolRule}`,
     ],
   },
   ...Array.from({ length: ROUNDS }, (_, k) => roundSlide(k)),
   {
     id: 'numbers',
-    minutes: '0:50',
+    minutes: '0:40',
     className: 'wide',
     build: h => {
-      html(
-        h,
-        `<div class="kicker">The whole exam: telling bugs from tidy-ups</div><h2>${N.heldOut} changes it had never seen.</h2>`,
-      );
+      html(h, `<div class="kicker">The full exam · bugs vs. tidy-ups</div><h2>Good enough to be uncomfortable.</h2>`);
       const bars = make('div', 'bars');
       const rows: [string, number, string][] = [
         ['Coin flip', 0.5, ''],
         ['The fruit fly', N.balanced, 'is-fly'],
-        ['Best single clue', neutral.single, ''],
-        ['A spreadsheet', neutral.logistic, ''],
+        ['Same clues, no fly', neutral.logistic, ''],
       ];
       for (const [label, value, kind] of rows) {
         const row = make('div', `bar ${kind}`);
-        row.innerHTML = `<span></span><div class="track"><div class="fill"></div></div><span class="value">${pct(value)}</span>`;
+        row.innerHTML = `<span></span><div class="track"><div class="fill"></div></div><span class="value">${Math.round(value * 100)}%</span>`;
         row.querySelector('span')!.textContent = label;
         (row.querySelector('.fill') as HTMLElement).dataset.width = String(value * 100);
         bars.append(row);
@@ -1388,7 +1360,7 @@ typeof null           // "object"</pre>
       h.append(bars);
       html(
         h,
-        `<p>Of the <strong>${N.caught[1]}</strong> bugs, it caught <strong>${N.caught[0]}</strong>. Of the <strong>${N.approved[1]}</strong> harmless changes, it approved <strong>${N.approved[0]}</strong>. ${N.abstained} times it said “I don’t know.”</p><p class="caption">Every harmless change on this exam is a tidy-up that leaves behavior alone. Why not just percent right? Three in four exam changes are bugs, so a fly that rejected everything would be ${Math.round((N.caught[1] / N.heldOut) * 100)}% right. These scores average the two halves instead, so rejecting everything scores 50%: a coin flip.</p>`,
+        `<p>Drop the fly brain and just weight those same ${activeReceptors} clues, and it hits ${Math.round(neutral.logistic * 100)}%. You don’t need a fly for this step.</p>`,
       );
     },
     enter: () => {
@@ -1406,18 +1378,17 @@ typeof null           // "object"</pre>
       });
     },
     notes: [
-      `Say first: “Here’s the whole exam: ${N.heldOut} changes from functions it never studied, and a test decided every answer.” (It studied ${N.lessons}, half bugs, half harmless, ${N.passes} passes.)`,
-      `Say: “On the exam, it caught ${N.caught[0]} of ${N.caught[1]} bugs and approved ${N.approved[0]} of ${N.approved[1]} harmless changes. Average those and you get ${pct(N.balanced)}. A coin flip gets 50.”`,
-      `Say: “And a spreadsheet beats it. A logistic regression reading the exact same 53 numbers gets ${pct(neutral.logistic)}. The fly isn’t the best classifier here. It’s a fly.”`,
-      '“Best single clue” is the one smell channel that does best alone. Both comparisons were fit on the same flashcards.',
-      'The room bar is three questions, not ' + N.heldOut + '. Say so.',
+      `Say: “Across ${N.heldOut} unseen changes, the fly gets ${Math.round(N.balanced * 100)}%. And if you rip out the fly brain and just weight those exact same ${activeReceptors} yes/no clues with plain math, it hits ${Math.round(neutral.logistic * 100)}%. You don’t need a fly brain — and you definitely don’t need a senior engineer — for this step.”`,
+      `Q&A exact breakdown (${N.heldOut} held-out, ${N.lessons} lessons, ${N.passes} passes): fly ${pct(N.balanced)} balanced, weighted clues / logistic regression (src/review-logistic.ts) ${pct(neutral.logistic)}, best single clue ${pct(neutral.single)} (${neutral.glomerulus}). Caught ${N.caught[0]}/${N.caught[1]} bugs, approved ${N.approved[0]}/${N.approved[1]} harmless tidy-ups, ${N.abstained} abstentions, ${N.bugsApproved} bugs waved through. Why balanced accuracy: ${Math.round((N.caught[1] / N.heldOut) * 100)}% of exam changes are bugs, so rejecting everything would look ${Math.round((N.caught[1] / N.heldOut) * 100)}% right by raw percent, but scores 50% balanced.`,
+      'The room bar is 3 questions, not ' + N.heldOut + '. Say so if it shows.',
+      'Transition → “Now let’s throw a real open-source pull request at it, live.”',
     ],
   },
   {
     id: 'live',
-    minutes: '1:00',
+    minutes: '1:10',
     build: h => {
-      html(h, `<div class="kicker">Live</div><h2>Now it’s been taught. Give it a real pull request.</h2>`);
+      html(h, `<div class="kicker">Live</div><h2>Give it a real pull request.</h2>`);
       const row = make('div', 'row');
       const input = make('input', 'pr-input');
       input.placeholder = 'owner/repo#123';
@@ -1446,7 +1417,7 @@ typeof null           // "object"</pre>
         const review = deck.recordings.objects.review!;
         home();
         play('objects');
-        const stamp = verdictCard('The fly', 'object', 'it backed away, tongue in', SNIFFS);
+        const stamp = verdictCard('The fly', 'object', 'backed away', SNIFFS);
         stamp.classList.add('stamp');
         const row = make('div', 'row');
         row.append(stamp);
@@ -1461,10 +1432,7 @@ typeof null           // "object"</pre>
       livePanel = make('div', 'live-panel');
       livePanel.setAttribute('aria-live', 'polite');
       h.append(row, livePanel);
-      html(
-        h,
-        `<p class="caption">Each hunk goes to Jev only after the second click. A pull request is never executed. The fly votes; nothing checks the vote.</p>`,
-      );
+      html(h, `<p class="caption">Sent to Jev only on click two. Never executed.</p>`);
     },
     enter: () => {
       home();
@@ -1479,18 +1447,15 @@ typeof null           // "object"</pre>
       });
     },
     notes: [
-      'Moved here from the opening: the fly has been taught by now. On a real feature PR it will most likely object or abstain on the code hunks, which sets up the next slide. If it approves, it was probably looking at docs, tests, or config; say so.',
-      'Pick a PR with a handful of hunks. A 25-hunk PR took 2:50 on this laptop while it was busy; the slide shows a clock while the fly reads, but that is a long silence on stage.',
-      'Ask someone in the room for an open-source PR, or have one ready. Small PRs are faster: each hunk is one Jev call, and a 32-hunk PR takes the simulation one to two minutes to read.',
-      'Type it, Enter: it fetches the PR and shows its title and what Jev will be sent. Click “Send it to Jev and ask the fly”. The status follows Jev, then the simulator; when it lands, the brain behind you plays the real recording, the fly reacts, and its vote is stamped with the hunk it looked at.',
-      'Wifi dies → “Plan B: a recorded run” plays a real recording of the fly catching a bug.',
-      'If asked: the wiring map is a connectome, male-cns v1.0 from HHMI Janelia, Cambridge, and Google.',
+      'Pick a small PR (2-4 hunks) so it finishes quickly; keep Plan B ready if wifi stalls. A 25-hunk PR can take 2+ minutes.',
       'Line to use, yours: “I like the idea of having your code reviewed by a fruit fly and the analogy that I’m so smooth-brained that it’s better at code review than me at this point.”',
+      'Transition if it objects/abstains → “Notice it objected to a real feature PR. That brings us to the wall the fly hits.”',
+      'Transition if it approves (docs/config/tidy code) → “It liked that one because it mostly saw docs or tidy code. Watch what happens when a ticket actually asks us to change behavior.”',
     ],
   },
   {
     id: 'harder',
-    minutes: '1:00',
+    minutes: '0:45',
     className: 'wide',
     steps: 2,
     build: h => {
@@ -1498,22 +1463,22 @@ typeof null           // "object"</pre>
       const [right] = deck.intentExample;
       html(
         h,
-        `<div class="kicker">Then I gave it a harder test</div><h2>Changes that are supposed to change what the code does.</h2><p class="ticket">Ticket: <strong>${right.title}</strong></p>`,
+        `<div class="kicker">The harder test</div><h2>Changes that are supposed to change behavior.</h2><p class="ticket">Ticket: <strong>${right.title}</strong></p>`,
       );
       const pair = make('div', 'pair');
       const call = (verdict: string): Call =>
         verdict === 'no_objection' ? 'approve' : verdict === 'changes_requested' ? 'object' : 'unsure';
       for (const ex of deck.intentExample) {
         const side = make('div', `pair-side ${ex.kind}`);
-        side.append(make('div', 'kicker', ex.kind === 'right' ? 'Does what the ticket asks' : 'A plausible mistake'));
-        side.append(diffBox(ex));
-        side.append(verdictCard('The fly', call(ex.fly.verdict), `${Math.round(ex.fly.share * 100)}% avoid`));
+        side.append(make('div', 'kicker', ex.kind === 'right' ? 'Right' : 'Off by 1¢'));
+        side.append(diffBox(ex, ex.kind === 'right' ? '>= 5000' : '> 5000'));
+        side.append(verdictCard('The fly', call(ex.fly.verdict), 'backed away', SNIFFS));
         pair.append(side);
       }
       h.append(pair);
       html(
         h,
-        `<div class="step later" data-step="1"><p>${I.tickets} tickets like this. Correct changes it approved: <strong>${I.rightApproved[0]} of ${I.rightApproved[1]}</strong>. The same verdict for the right and the wrong change: <strong>${I.sameVerdict} of ${I.tickets}</strong>.</p><p class="caption">Not a strange test: tidy-ups of the same code, it approved ${I.refactorsApproved[0]} of ${I.refactorsApproved[1]}. On real pull requests it objected to ${I.prCode.objected} of ${I.prCode.total} code changes and approved ${I.prCode.approved}. A spreadsheet reading the same smells does no better: ${pct(I.spreadsheetBalanced)}.</p></div>`,
+        `<p class="step later" data-step="1"><strong>${I.rightApproved[0]} of ${I.rightApproved[1]}</strong> right changes approved. It knows behavior changed. It has no idea you asked for it.</p>`,
       );
     },
     enter: () => {
@@ -1521,23 +1486,21 @@ typeof null           // "object"</pre>
       play('intent-right');
     },
     notes: [
-      'Say: “On the exam, every harmless change was a tidy-up that changed nothing. So I wrote tickets that change what the code should do. Free shipping from $50, not over $100. One change does it right, one gets the boundary wrong. The fly rejects both.”',
-      `→ the numbers. Say: “${N.intent.tickets} tickets. It approved ${N.intent.rightApproved[0]} of the correct changes, and gave the right and the wrong change the same answer ${N.intent.sameVerdict} times.”`,
-      'What it means, plainly: it learned that a change in behavior means a bug, because on the exam that was always true. Whether a change is what you wanted, nothing it smells can say.',
-      'Behind you: the real recording of the trained fly smelling the correct free-shipping change. It backs away.',
-      'Don’t present “caught 22 of 24 wrong changes” as a strength: it objects to everything that changes behavior.',
-      'Sources: data/intent.json (24 hand-written tickets, labels proven by execution, scored once), data/intent-refactor.json (the tidy-up check), data/pr-smells.json (every source-code hunk of 8 merged authkit-nextjs PRs; each hunk’s own vote, where a reach approves).',
+      'Say: “On the exam, every harmless change was a tidy-up. So I wrote real feature tickets: free shipping from $50, not over $100. Left is right (>= 5000). Right is off by a penny (> 5000). The fly rejects both.”',
+      `→ “${N.intent.rightApproved[0]} of ${N.intent.rightApproved[1]} right changes approved. It learned that changing behavior means a bug. It has no idea what the ticket asked for.”`,
+      `Q&A defense numbers if asked: gave the right and wrong change the exact same verdict ${N.intent.sameVerdict} of ${N.intent.tickets} times (data/intent.json). Control check: on tidy-ups of the same code it approved ${N.intent.refactorsApproved[0]}/${N.intent.refactorsApproved[1]} (data/intent-refactor.json). On 8 merged authkit-nextjs PRs it objected to ${N.intent.prCode.objected}/${N.intent.prCode.total} code hunks and approved ${N.intent.prCode.approved} (data/pr-smells.json). Weighting the same clues without the fly does no better: ${pct(N.intent.spreadsheetBalanced)} (${N.intent.spreadsheetRightApproved[0]}/${N.intent.spreadsheetRightApproved[1]} right approved).`,
+      'Transition → “And that’s the punchline of the whole experiment. Look at what a bug brain can do, and what it can’t.”',
     ],
   },
   {
     id: 'question',
-    minutes: '1:00',
+    minutes: '0:45',
     className: 'center',
     build: h =>
       html(
         h,
         `<blockquote class="big">If a fruit fly can do code review moderately well, then why are humans still doing it?</blockquote>
-        <p class="step later" data-step="1">What it learned is <strong>what changed</strong>: a default changed, a conditional removed, logic removed. Nothing in it knows <strong>why</strong>.</p>`,
+        <p class="step later" data-step="1">The fly learned <strong>what changed</strong>. Nothing in it knows <strong>why</strong>.</p>`,
       ),
     steps: 2,
     enter: step => {
@@ -1545,54 +1508,37 @@ typeof null           // "object"</pre>
       if (step === 0) flight();
     },
     notes: [
-      'The turn. Your words, verbatim (interview). The fly takes its one flight here.',
-      '[NICK: your answer to your own question, in your words. What it can stand on: it tells bugs from tidy-ups; it can’t tell whether a change is what you wanted. It pays off card 4 of “solved”: “If review sticks around, it’s to fill your head with what’s changing and why.”]',
-      '→ the why. Your line: “Agents can verify that it’s logically correct but we need to make sure that it makes sense for the use case or the application.”',
+      'The turn. Your words, verbatim. The fly takes its one flight here.',
+      '→ your line: “Agents can verify that it’s logically correct, but we need to make sure that it makes sense for the use case or the application.”',
+      'Transition → “So here’s what I think teams should do instead.”',
     ],
   },
   {
     id: 'proposal',
-    minutes: '2:30',
+    minutes: '1:00',
     className: 'wide',
-    steps: 8,
+    steps: 2,
     build: h => {
-      html(
-        h,
-        `<div class="kicker">What I propose instead</div><h2>Take humans out of every review. Escalate the ones that need them.</h2>`,
-      );
+      html(h, `<div class="kicker">What I propose instead</div><h2>Automate what changed. Escalate why.</h2>`);
       const stations: [string, string, string][] = [
-        ['Team review skill', 'Code owners maintain how their team reviews.', ''],
-        ['Classifier', 'Jev or another model: too complex? risky?', ''],
-        ['Automated review', 'Tests, evidence, the team’s checks.', 'fly-station'],
-        ['Merge, or escalate', 'Passes cleanly → merge. Fails or too complex → a human.', ''],
-        ['A human, summarized', 'Just the business logic, the why, and why not the alternatives.', 'human'],
+        ['REVIEW.md', 'Team-owned review rules.', ''],
+        ['Automated review', 'CI, tests, and a classifier.', 'fly-station'],
+        ['Merge, or escalate', 'Clean passes merge. Risky or red goes to a human.', 'human'],
       ];
-      const pipe = make('div', 'pipeline');
+      const pipe = make('div', 'pipeline three');
       stations.forEach(([title, body, kind], i) => {
-        const s = make('div', `station ${kind} step later`);
-        s.dataset.step = String(Math.min(i, 4) + 1);
-        s.innerHTML = `<span class="packet"></span><h3></h3><p></p>${i < 4 ? '<span class="arrow"></span>' : ''}`;
+        const s = make('div', `station ${kind}`);
+        s.innerHTML = `<span class="packet"></span><h3></h3><p></p>${i < 2 ? '<span class="arrow"></span>' : ''}`;
         s.querySelector('h3')!.textContent = title;
         s.querySelector('p')!.textContent = body;
         pipe.append(s);
       });
       h.append(pipe);
-      html(
-        h,
-        `<blockquote class="step later skill-quote" data-step="1">…having them maintain a skill, for lack of a better term, that is how that team would do code reviews.</blockquote><p class="caption step later fly-wall" data-step="3">Every pipeline needs a fly on the wall.</p>`,
-      );
-      // The last press: what the agent hands the human at the end of the line.
+      html(h, `<p class="caption fly-wall">Every pipeline needs a fly on the wall.</p>`);
       const receipt = make('div', 'step later handoff');
-      receipt.dataset.step = '6';
+      receipt.dataset.step = '1';
       const receipts = make('div', 'receipts');
-      for (const item of [
-        'videos',
-        'screenshots',
-        'test results',
-        'command output',
-        'smoke tests',
-        'easy ways for me to replicate that as well',
-      ])
+      for (const item of ['videos', 'screenshots', 'test results', 'command output', 'smoke tests', 'easy repro'])
         receipts.append(make('span', '', item));
       receipt.append(receipts);
       html(
@@ -1600,48 +1546,111 @@ typeof null           // "object"</pre>
         `<blockquote>…what the code is doing and why, and specifically why not other methods.</blockquote>`,
       );
       h.append(receipt);
-      // The last press: what the first station holds, for one team. DX is the example; every team writes its own.
-      const card = make('div', 'review-card gone');
-      card.innerHTML = `<div class="file"><header><i></i><i></i><i></i><b>REVIEW.md</b><span class="example">an example</span></header>
-        <div class="md"><h3>DX team</h3><p>SDKs, AuthKit, CLI, docs</p>
-        <div class="cols"><div class="col human"><h4>Any yes → a human looks</h4><ul>
-          <li>Changes the public API: an export, an option, a default, an error?</li>
-          <li>Touches sessions, tokens, cookies, or redirects?</li>
-          <li>Hand-edits generated SDK code instead of the OpenAPI spec?</li>
-          <li>Adds a runtime dependency?</li>
-          <li>Too big to explain in three sentences?</li></ul></div>
-        <div class="col pass"><h4>All proven → one more reason it doesn’t need one</h4><ul>
-          <li>CI is green on every framework version we support</li>
-          <li>The example app signs in and out, on video</li>
-          <li>Docs and code samples change in the same PR</li>
-          <li>A changelog line in the words a developer would use</li></ul></div></div></div></div>
-        <p class="caption">Shaped like the fly: yes/no questions a model can answer, and only checks that actually ran. A red check goes to a human too.</p>`;
-      h.append(card);
     },
     enter: step => {
       still();
-      document.querySelectorAll('.slide.on .station').forEach((s, i) => s.classList.toggle('active', step - 1 === i));
-      document.querySelector('.slide.on .skill-quote')?.classList.toggle('gone', step >= 6);
-      // The last press swaps the pipeline for the team's review card; the fly leaves its station.
-      const skill = step >= 7;
-      for (const part of ['.pipeline', '.handoff', '.fly-wall'])
-        document.querySelector(`.slide.on ${part}`)?.classList.toggle('gone', skill);
-      document.querySelector('.slide.on .review-card')?.classList.toggle('gone', !skill);
-      el('fly').classList.toggle('station-seat', !skill);
+      document
+        .querySelectorAll('.slide.on .station')
+        .forEach((s, i) => s.classList.toggle('active', step === 0 ? i === 1 : i === 2));
+      el('fly').classList.add('station-seat');
     },
     notes: [
-      'Your proposal, verbatim: “…having individual teams where we might have code owners before that are assigned to it, having them maintain a skill, for lack of a better term, that is how that team would do code reviews. Along with some like classification, potentially with Jev or other models that can decide whether something is too complex, or if it fails the team’s automated review system, then it gets escalated to a human to review in a summarized way, where they’re focusing on just the business logic or just the bits that actually make sense.”',
-      '→ walks a PR through, one station per press. The fly sits on “Automated review”: that station is what it can do (bug or tidy-up?); the human box is what it can’t (is this what we wanted?).',
-      '→ what the agent hands the human. The list and the quote are yours (interview, and the Sept 18 pitch).',
-      '→ the last press: the first station, written down for one team. Say: “Here’s what that skill looks like for my team. Two lists. Any yes on the left, a human looks. Everything on the right proven, and that’s one more reason it doesn’t need one. Not proof. Notice the shape: the left side is yes/no questions a model can answer, like the fly’s nose. Nobody asks ‘is it good?’ The right side only counts things that ran, like the fly’s teacher.”',
-      '[NICK: drafted from the DX one-pager: generated SDKs (edit the spec, not the output), the session and redirect security work, major-version cadence, changelog quality, docs code samples. Swap in what your team actually checks.]',
-      'If asked “why send every public API change to a human?” For an SDK the public API is the product, and a changed default breaks someone’s app without an error. Bonus: “changes a default” is also the strongest clue the fly and the spreadsheet learned.',
-      'If asked “who answers the questions?” Jev or any model, each as a yes/no with a confidence, the same way it answers the fly’s thirty. The thresholds belong to the team.',
+      'Your proposal: teams maintain a review skill (REVIEW.md) instead of acting as rubber-stamp code owners. Automated checks + a classifier (Jev or another model) decide what can merge cleanly and what escalates.',
+      'The fly sits on “Automated review”: that station is “what changed / did it break?”; the human only steps in for “why / business logic.”',
+      '→ what the agent hands the human on escalation: receipts (videos, screenshots, test results, command output, smoke tests, easy way to replicate) plus what it’s doing, why, and why not other methods.',
+      'Transition → “That sounds abstract until you put it in a repo. Here’s what REVIEW.md actually looks like on Monday morning.”',
+    ],
+  },
+  {
+    id: 'review-md',
+    minutes: '1:05',
+    className: 'wide',
+    steps: 2,
+    build: h => {
+      html(h, `<div class="kicker">Monday morning</div><h2>One file your team owns: <code>REVIEW.md</code></h2>`);
+      const card = make('div', 'review-card');
+      card.innerHTML = `<div class="file"><header><i></i><i></i><i></i><b>REVIEW.md</b><span class="example">DX team</span></header>
+        <div class="md"><h3>DX team</h3><p>SDKs, AuthKit, CLI, docs</p>
+        <div class="cols"><div class="col human"><h4>Any yes → a human looks</h4><ul>
+          <li>Public API, option, or default changed?</li>
+          <li>Auth, sessions, tokens, or redirects?</li>
+          <li>More than three sentences to explain?</li></ul></div>
+        <div class="col pass"><h4>All proven → merge without waiting</h4><ul>
+          <li>CI green on every supported version</li>
+          <li>Example app working, on video</li>
+          <li>Docs and changelog in the same PR</li></ul></div></div></div></div>`;
+      h.append(card);
+      html(
+        h,
+        `<div class="outcomes step later" data-step="1">
+          <div class="outcome merged">
+            <div class="outcome-head"><span class="outcome-pr">fix: retry timeout on 503</span><span class="outcome-badge">Auto-merged · 42s</span></div>
+            <ul>
+              <li><span class="ok">✓</span> <strong>REVIEW.md:</strong> all checks no</li>
+              <li><span class="ok">✓</span> <strong>Proof:</strong> CI + video + docs green</li>
+              <li><strong>No human blocked.</strong></li>
+            </ul>
+          </div>
+          <div class="outcome escalated">
+            <div class="outcome-head"><span class="outcome-pr">feat: Free shipping from $50</span><span class="outcome-badge">Escalated to human</span></div>
+            <ul>
+              <li><span class="warn">!</span> <strong>Trigger:</strong> Public default changed → yes</li>
+              <li><strong>Receipts:</strong> ▶ 12s checkout video · ✓ tests · repro</li>
+              <li><strong>Why not &gt; 5000:</strong> $50.00 orders must qualify</li>
+            </ul>
+          </div>
+        </div>`,
+      );
+    },
+    enter: () => still(),
+    notes: [
+      'Step 0: “Two short lists. Left side: yes/no questions a model can check, just like the fly’s nose. Right side: checks that actually ran, just like the fly’s teacher.”',
+      '→ Step 1 closes both loops from earlier in the talk: the routine fix auto-merges green in 42 seconds (fixing the blocked merge box from slide 3), while Free shipping from $50 triggers “default changed” and lands on a human’s desk with receipts explaining >= 5000 vs > 5000.',
+      '[NICK: swap in any DX-specific checks you want, like generated SDK edits vs OpenAPI spec.]',
+      'Transition → “Now I already know the three things the skeptics in this room are thinking.”',
+    ],
+  },
+  {
+    id: 'pushback',
+    minutes: '0:50',
+    className: 'wide',
+    steps: 3,
+    build: h =>
+      html(
+        h,
+        `<div class="kicker">Before you ask</div>
+        <h2>“Yes, but…”</h2>
+        <div class="objections">
+          <div class="objection step" data-step="0">
+            <h3>“What if an agent slips a bug past CI?”</h3>
+            <p>Humans click LGTM on bugs every day. When one slips through here, you add one line to <code>REVIEW.md</code> and a regression test. <em>The pipeline learns from bitter, permanently.</em></p>
+          </div>
+          <div class="objection step later" data-step="1">
+            <h3>“Won’t we lose understanding of the codebase?”</h3>
+            <p>Skimming 400 lines of agent diff wasn’t building understanding. Reading the <em>what, why, and why-not</em> on the changes that matter builds more context, not less.</p>
+          </div>
+          <div class="objection step later" data-step="2">
+            <h3>“Didn’t you just prove automation misses ‘why’?”</h3>
+            <p>Yes. That’s the point. Stop spending human judgment on what a fruit fly can already do. <em>Save it for the 10% where why actually matters.</em></p>
+          </div>
+        </div>`,
+      ),
+    enter: step => {
+      home();
+      if (step === 0) play('bitter');
+      else still();
+    },
+    notes: [
+      'Pre-empt the three sharpest Q&A objections before anyone raises a hand.',
+      'Step 0 (bitter recording plays behind you): “Humans already ship slop with LGTM. Every escaped bug becomes a rule in REVIEW.md and a test — the pipeline learns from bitter, and unlike the fly, it never forgets.”',
+      '→ Step 1: “Nobody actually understands a codebase by skimming 400 lines of generated code between meetings. Watching a 12-second video and reading why-not builds real ownership.”',
+      '→ Step 2: “Yes, I literally spent ten minutes proving automation misses ‘why.’ That’s why we stop asking humans to act like fruit flies and spend their attention on the 10% that actually needs them.”',
+      'Transition → “Go try the fly on one of your own pull requests.”',
     ],
   },
   {
     id: 'close',
-    minutes: '0:30',
+    minutes: '0:25',
     className: 'center',
     build: h =>
       html(
@@ -1709,7 +1718,10 @@ function go(i: number, s = 0) {
   const done = cleanups;
   cleanups = [];
   done.forEach(f => f());
-  if (slides[index].id !== 'memory' && slides[index].id !== 'teacher') view.focusMushroomBody(false);
+  if (slides[index].id !== 'taste') {
+    view.focusMushroomBody(false);
+    view.focusReadout(null);
+  }
   slides[index].enter?.(step);
   history.replaceState(null, '', `#${index + 1}${step ? `.${step}` : ''}`);
   el('progress').style.width = `${((index + 1) / slides.length) * 100}%`;
@@ -1746,6 +1758,7 @@ document.addEventListener('keydown', e => {
   else if (k === 'end') go(slides.length - 1);
   else if (k === 'n') el('notes').hidden = !el('notes').hidden;
   else if (k === 'b') document.body.classList.toggle('brain-only');
+  else if (k === 'd') document.body.classList.toggle('show-readout');
   else if (k === 'f')
     void (document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen());
   else if (k === 's' && slides[index].id === 'proof') go(index, step === 0 ? 1 : 0);

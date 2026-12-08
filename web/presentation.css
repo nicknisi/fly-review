@@ -41,6 +41,7 @@ body {
   height: 100vh;
   display: block;
   cursor: grab;
+  outline: none;
   transform: translateX(18vw);
   transition:
     transform 1s var(--ease),
@@ -68,7 +69,8 @@ body[data-layout='center'] .brain {
 }
 body.brain-only .vignette,
 body.brain-only .deck,
-body.brain-only .readout {
+body.brain-only .readout,
+body:not(.show-readout) .readout {
   opacity: 0;
   pointer-events: none;
 }
@@ -404,10 +406,53 @@ input {
 .duel .bad {
   border-color: var(--red);
 }
+.hero-stat {
+  display: flex;
+  align-items: baseline;
+  gap: 2vh;
+}
+.hero-stat .num {
+  font-size: 11vh;
+  font-weight: 760;
+  letter-spacing: -0.04em;
+  line-height: 0.95;
+  color: var(--ink);
+  font-variant-numeric: tabular-nums;
+}
+.hero-stat span {
+  font-size: 3.2vh;
+  color: var(--muted);
+}
+.duel .stat {
+  margin-top: 1.2vh;
+  font-size: 2.4vh;
+  color: var(--muted);
+}
+.duel .stat strong {
+  color: var(--ink);
+  font-variant-numeric: tabular-nums;
+}
+.diff mark {
+  padding: 0.1em 0.35em;
+  border-radius: 0.4vh;
+  font-weight: 800;
+  color: var(--ink);
+}
+.pair-side.right .diff mark {
+  background: oklch(0.6 0.18 150 / 0.55);
+  box-shadow: 0 0 0 1px var(--green);
+}
+.pair-side.wrong .diff mark {
+  background: oklch(0.6 0.22 25 / 0.55);
+  box-shadow: 0 0 0 1px var(--red);
+}
 .bars {
   display: grid;
   gap: 1.4vh;
   width: min(60vw, 920px);
+}
+.bar[hidden] {
+  display: none;
 }
 .bar {
   display: grid;
@@ -888,6 +933,11 @@ input {
   width: 62vw;
   gap: 2.4vh;
 }
+.pipeline.three {
+  grid-template-columns: repeat(3, 1fr);
+  width: min(74vw, 1140px);
+  gap: 2.4vh;
+}
 .station .term {
   margin-top: 1.4vh;
   font: 650 1.6vh var(--mono);
@@ -1016,8 +1066,8 @@ input {
   display: block;
 }
 .fly.station-seat {
-  right: 45.5vw;
-  bottom: 60vh;
+  right: 50vw;
+  bottom: 62vh;
   width: 22vh;
   height: 15vh;
 }
@@ -1151,7 +1201,8 @@ body.unplugged .readout {
   /* Tall enough for raised sabers; the fly model's camera keeps the fly itself at 52vh scale (FlyModel.tall). */
   height: 82vh;
 }
-.doom-wrap {
+.doom-wrap,
+.minecraft-wrap {
   width: min(42vw, 720px);
   aspect-ratio: 320 / 200;
   border: 0.8vh solid #1b1b1b;
@@ -1161,7 +1212,8 @@ body.unplugged .readout {
     0 2vh 6vh oklch(0 0 0 / 0.6);
   overflow: hidden;
 }
-.doom {
+.doom,
+.minecraft {
   width: 100%;
   height: 100%;
   display: block;
@@ -1355,33 +1407,35 @@ body.unplugged .readout {
   }
 }
 .points {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 2.4vh;
-  width: min(88vw, 1500px);
-}
-.point {
   display: flex;
   flex-direction: column;
-  gap: 1.6vh;
-  padding: 2.2vh 2.4vh;
+  gap: 1.8vh;
+  width: min(86vw, 1360px);
+}
+.point {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr);
+  align-items: center;
+  gap: 2.8vh;
+  padding: 2vh 2.4vh;
   border: 1px solid var(--line);
   border-radius: 1.6vh;
   background: var(--panel);
 }
 .point h3 {
   margin: 0;
-  font-size: 3vh;
-  line-height: 1.15;
+  font-size: 2.9vh;
+  line-height: 1.18;
   letter-spacing: -0.015em;
   text-wrap: balance;
 }
 .mini {
   margin: 0;
+  min-width: 0;
   padding: 1.2vh 1.6vh;
   border-radius: 1vh;
   background: oklch(0.1 0.01 290 / 0.85);
-  font: 500 1.75vh/1.55 var(--mono);
+  font: 500 1.7vh/1.5 var(--mono);
   color: var(--muted);
   white-space: pre;
   overflow: hidden;
@@ -1758,6 +1812,218 @@ body.unplugged .readout {
   letter-spacing: -0.03em;
 }
 
+/* Quote-tweet card for the "code doesn't matter anymore" beat (self-contained, no external embeds). */
+.tweet-card {
+  width: min(68vw, 1020px);
+  padding: 3.4vh 3.8vh;
+  border: 1px solid var(--line);
+  border-radius: 2vh;
+  background: oklch(0.13 0.012 290 / 0.94);
+  box-shadow: 0 2.4vh 7vh oklch(0 0 0 / 0.55);
+  display: flex;
+  flex-direction: column;
+  gap: 2.2vh;
+  text-align: left;
+  animation: card-in 0.55s var(--ease) both;
+}
+.tweet-head {
+  display: flex;
+  align-items: center;
+  gap: 1.5vh;
+}
+.tweet-avatar {
+  width: 6.2vh;
+  height: 6.2vh;
+  border-radius: 50%;
+  object-fit: cover;
+  border: 1px solid var(--line);
+}
+.tweet-badge {
+  width: 3.8vh;
+  height: 3.8vh;
+  border-radius: 0.7vh;
+  background: #ff2d20;
+  color: #fff;
+  display: grid;
+  place-items: center;
+  font: 800 2vh/1 var(--mono);
+}
+.tweet-author {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25vh;
+  line-height: 1.15;
+}
+.tweet-author b {
+  font-size: 2.4vh;
+  color: var(--ink);
+}
+.tweet-author span {
+  font: 500 1.8vh var(--mono);
+  color: var(--muted);
+}
+.tweet-body {
+  margin: 0;
+  max-width: none;
+  font-size: 4.4vh;
+  line-height: 1.18;
+  letter-spacing: -0.025em;
+  font-weight: 720;
+  color: var(--ink);
+}
+.tweet-quote {
+  padding: 2.2vh 2.6vh;
+  border: 1px solid var(--line);
+  border-radius: 1.4vh;
+  background: oklch(0.1 0.01 290 / 0.85);
+  display: flex;
+  flex-direction: column;
+  gap: 1.2vh;
+}
+.tweet-quote p {
+  margin: 0;
+  max-width: none;
+  font-size: 2.5vh;
+  line-height: 1.42;
+  color: var(--ink);
+}
+.tweet-quote .tweet-author {
+  flex-direction: row;
+  align-items: baseline;
+  gap: 1vh;
+}
+.tweet-quote .tweet-author b {
+  font-size: 2.1vh;
+}
+.tweet-quote .tweet-author span {
+  font-size: 1.7vh;
+}
+@media (prefers-reduced-motion: reduce) {
+  .tweet-card {
+    animation: none;
+  }
+}
+
+/* Two PR outcomes running through REVIEW.md: callback to the opening merge box and Free shipping */
+.outcomes {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 2.4vh;
+  width: min(84vw, 1300px);
+}
+.outcome {
+  padding: 2.2vh 2.6vh;
+  border: 1px solid var(--line);
+  border-radius: 1.4vh;
+  background: oklch(0.12 0.012 290 / 0.92);
+  display: flex;
+  flex-direction: column;
+  gap: 1.2vh;
+  animation: card-in 0.5s var(--ease) both;
+}
+.outcome.merged {
+  border-color: var(--green);
+}
+.outcome.escalated {
+  border-color: var(--yellow);
+}
+.outcome-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1.2vh;
+}
+.outcome-pr {
+  font: 650 2vh var(--mono);
+  color: var(--ink);
+}
+.outcome-badge {
+  font: 700 1.45vh var(--mono);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  padding: 0.45vh 1.1vh;
+  border-radius: 99vh;
+  white-space: nowrap;
+}
+.outcome.merged .outcome-badge {
+  background: oklch(0.6 0.16 150 / 0.24);
+  color: var(--green);
+  border: 1px solid var(--green);
+}
+.outcome.escalated .outcome-badge {
+  background: oklch(0.89 0.15 93 / 0.18);
+  color: var(--yellow);
+  border: 1px solid var(--yellow);
+}
+.outcome ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 0.7vh;
+}
+.outcome li {
+  max-width: none;
+  font: 500 1.95vh/1.38 var(--mono);
+  color: var(--muted);
+}
+.outcome li strong {
+  color: var(--ink);
+}
+.outcome .ok {
+  color: var(--green);
+}
+.outcome .warn {
+  color: var(--yellow);
+}
+
+/* "Yes, but…" objection cards before the close */
+.objections {
+  display: flex;
+  flex-direction: column;
+  gap: 1.8vh;
+  width: min(68vw, 1080px);
+}
+.objection {
+  padding: 2vh 2.6vh;
+  border: 1px solid var(--line);
+  border-left: 0.5vh solid var(--violet);
+  border-radius: 1.4vh;
+  background: var(--panel);
+  display: flex;
+  flex-direction: column;
+  gap: 0.7vh;
+}
+.objection h3 {
+  margin: 0;
+  font-size: 2.5vh;
+  font-weight: 700;
+  color: var(--yellow);
+}
+.objection p {
+  margin: 0;
+  max-width: none;
+  font-size: 2.25vh;
+  line-height: 1.4;
+  color: var(--ink);
+}
+.objection em {
+  font-style: normal;
+  color: var(--green);
+  font-weight: 650;
+}
+@media (prefers-reduced-motion: reduce) {
+  .outcome {
+    animation: none;
+  }
+}
+
+h2 code {
+  font-family: var(--mono);
+  font-size: 0.9em;
+  letter-spacing: -0.02em;
+}
 /* The proposal's last press: one team's review skill, as the Markdown file it would be, open in an editor. */
 .review-card {
   width: min(84vw, 1300px);

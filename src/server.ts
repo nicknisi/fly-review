@@ -142,6 +142,7 @@ const files: Record<string, [string, string]> = {
   '/presentation.css': ['web/presentation.css', 'text/css; charset=utf-8'],
   '/presentation.js': ['.runtime/web/web/presentation.js', 'text/javascript; charset=utf-8'],
   '/doom.js': ['.runtime/web/web/doom.js', 'text/javascript; charset=utf-8'],
+  '/minecraft.js': ['.runtime/web/web/minecraft.js', 'text/javascript; charset=utf-8'],
   '/deck.json': ['data/deck.json', 'application/json'],
   '/assets/workos-logo-white.svg': ['web/assets/workos-logo-white.svg', 'image/svg+xml'],
   '/assets/nick-nisi.webp': ['web/assets/nick-nisi.webp', 'image/webp'],
